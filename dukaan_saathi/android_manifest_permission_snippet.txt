@@ -1,0 +1,4 @@
+Add inside <manifest> in android/app/src/main/AndroidManifest.xml:
+
+<uses-permission android:name="android.permission.RECORD_AUDIO" />
+<uses-permission android:name="android.permission.INTERNET" />
