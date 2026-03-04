@@ -14,6 +14,7 @@ class BotBubble extends StatelessWidget {
     final textColor = switch (message.messageType) {
       MessageType.success => AppColors.accent,
       MessageType.system => Colors.amberAccent,
+      MessageType.error => Colors.redAccent,
       MessageType.normal => AppColors.textPrimary,
     };
 
@@ -24,15 +25,15 @@ class BotBubble extends StatelessWidget {
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 4),
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-          decoration: BoxDecoration(
+          decoration: const BoxDecoration(
             color: AppColors.botBubble,
-            borderRadius: const BorderRadius.only(
+            borderRadius: BorderRadius.only(
               topLeft: Radius.circular(16),
               topRight: Radius.circular(16),
               bottomRight: Radius.circular(16),
               bottomLeft: Radius.circular(4),
             ),
-            boxShadow: const [
+            boxShadow: [
               BoxShadow(color: Color(0x2A000000), blurRadius: 8, offset: Offset(0, 4)),
             ],
           ),

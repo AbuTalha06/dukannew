@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/message_model.dart';
 import '../providers/chat_provider.dart';
+import '../providers/dashboard_provider.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bot_bubble.dart';
 import '../widgets/input_bar.dart';
@@ -30,15 +31,15 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      context.read<ChatProvider>().initVoice();
+      context.read<ChatProvider>().init();
       _scrollToBottom();
     });
   }
 
-  void _send(ChatProvider provider) {
+  Future<void> _send(ChatProvider provider) async {
     final text = _controller.text;
     if (text.trim().isEmpty) return;
-    provider.sendUserMessage(text);
+    await provider.sendUserMessage(text);
     _controller.clear();
   }
 
@@ -99,6 +100,17 @@ class _ChatScreenState extends State<ChatScreen> {
             decoration: const BoxDecoration(gradient: AppTheme.pageGradient),
             child: Column(
               children: [
+                Consumer<DashboardProvider>(
+                  builder: (_, dashboard, __) {
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                      child: Text(
+                        'Today Sales ₹${dashboard.todaySales.toStringAsFixed(0)} • Profit ₹${dashboard.todayProfit.toStringAsFixed(0)} • Udhar ₹${dashboard.pendingUdhar.toStringAsFixed(0)}',
+                        style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                      ),
+                    );
+                  },
+                ),
                 Expanded(
                   child: ListView.builder(
                     controller: _scrollController,

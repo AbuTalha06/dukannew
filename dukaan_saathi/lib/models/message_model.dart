@@ -1,6 +1,6 @@
 enum MessageSender { user, bot }
 
-enum MessageType { normal, system, success }
+enum MessageType { normal, system, success, error }
 
 class MessageModel {
   MessageModel({

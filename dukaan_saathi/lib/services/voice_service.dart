@@ -18,9 +18,9 @@ class VoiceService {
     await _speech.listen(
       onResult: onResult,
       localeId: 'en_IN',
-      partialResults: true,
       listenFor: const Duration(seconds: 15),
       pauseFor: const Duration(seconds: 3),
+      listenOptions: SpeechListenOptions(partialResults: true),
     );
   }
 
