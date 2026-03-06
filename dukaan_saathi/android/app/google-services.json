@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "936746348374",
+    "project_id": "dukaan-saathi-4646",
+    "storage_bucket": "dukaan-saathi-4646.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:936746348374:android:2f8dcc4aeaf664e95fb0f7",
+        "android_client_info": {
+          "package_name": "com.example.dukaan_saathi"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBhIEi-rhDog_hl8FQPMJklToAdUqAXaNE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

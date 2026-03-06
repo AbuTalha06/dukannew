@@ -7,21 +7,23 @@ import '../providers/dashboard_provider.dart';
 import '../providers/expense_provider.dart';
 import '../providers/product_provider.dart';
 import '../providers/sales_provider.dart';
-import '../services/command_parser_service.dart';
+import '../services/action_router.dart';
+import '../services/command_interpreter.dart';
 import '../services/voice_service.dart';
-import '../utils/app_logger.dart';
 
 class ChatProvider extends ChangeNotifier {
   ChatProvider({
     required VoiceService voiceService,
-    required CommandParserService commandParser,
+    required CommandInterpreter commandInterpreter,
+    required ActionRouter actionRouter,
     required ProductProvider productProvider,
     required SalesProvider salesProvider,
     required ExpenseProvider expenseProvider,
     required CustomerProvider customerProvider,
     required DashboardProvider dashboardProvider,
   })  : _voiceService = voiceService,
-        _commandParser = commandParser,
+        _commandInterpreter = commandInterpreter,
+        _actionRouter = actionRouter,
         _productProvider = productProvider,
         _salesProvider = salesProvider,
         _expenseProvider = expenseProvider,
@@ -31,7 +33,8 @@ class ChatProvider extends ChangeNotifier {
   }
 
   final VoiceService _voiceService;
-  final CommandParserService _commandParser;
+  final CommandInterpreter _commandInterpreter;
+  final ActionRouter _actionRouter;
   final ProductProvider _productProvider;
   final SalesProvider _salesProvider;
   final ExpenseProvider _expenseProvider;
@@ -40,6 +43,7 @@ class ChatProvider extends ChangeNotifier {
 
   final List<MessageModel> _messages = [];
   bool _isListening = false;
+  String? _pendingSaleProduct;
 
   List<MessageModel> get messages => List.unmodifiable(_messages);
   bool get isListening => _isListening;
@@ -67,31 +71,21 @@ class ChatProvider extends ChangeNotifier {
     );
     notifyListeners();
 
-    try {
-      final response = await _processCommand(trimmed);
-      _messages.add(
-        MessageModel(
-          id: _id(),
-          sender: MessageSender.bot,
-          messageText: response,
-          timestamp: DateTime.now(),
-          messageType: MessageType.success,
-        ),
-      );
+    final response = await _processCommand(trimmed);
+    _messages.add(
+      MessageModel(
+        id: _id(),
+        sender: MessageSender.bot,
+        messageText: response.message,
+        timestamp: DateTime.now(),
+        messageType: response.success ? MessageType.success : MessageType.error,
+      ),
+    );
+
+    if (response.success) {
       await _dashboardProvider.refresh();
-      notifyListeners();
-    } catch (_) {
-      _messages.add(
-        MessageModel(
-          id: _id(),
-          sender: MessageSender.bot,
-          messageText: 'Something went wrong. Please try again.',
-          timestamp: DateTime.now(),
-          messageType: MessageType.error,
-        ),
-      );
-      notifyListeners();
     }
+    notifyListeners();
   }
 
   Future<void> toggleVoice() async {
@@ -116,64 +110,89 @@ class ChatProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<String> _processCommand(String input) async {
-    final stock = _commandParser.parseStock(input);
-    if (stock != null && stock.productName != null && stock.quantity != null) {
-      final existing = _productProvider.findByName(stock.productName!);
-      if (existing == null) {
-        await _productProvider.addProduct(
-          name: stock.productName!,
-          price: 0,
-          stockQuantity: stock.quantity!,
+  Future<_CommandResult> _processCommand(String input) async {
+    // ignore: avoid_print
+    print('User input: $input');
+
+    // Follow-up handler: if previous sale asked for quantity, accept number-only or word-number reply.
+    if (_pendingSaleProduct != null) {
+      final qty = _extractQuantity(input);
+      if (qty != null && qty > 0) {
+        final followUp = InterpretedCommand(
+          intent: 'sale',
+          product: _pendingSaleProduct!,
+          quantity: qty,
+          unit: 'unit',
+          originalMessage: input,
         );
-      } else {
-        await _productProvider.updateStock(
-          productId: existing.id,
-          quantityToAdd: stock.quantity!,
-        );
+        final followUpResult = await _actionRouter.route(followUp);
+        if (followUpResult.success) {
+          _pendingSaleProduct = null;
+        }
+        return _CommandResult(success: followUpResult.success, message: followUpResult.message);
       }
-      AppLogger.log('Stock updated: ${stock.quantity}');
-      return 'Got it! ${stock.quantity} units of ${stock.productName} added to stock.';
     }
 
-    final sale = _commandParser.parseSale(input);
-    if (sale != null && sale.productName != null && sale.quantity != null) {
-      final product = _productProvider.findByName(sale.productName!);
-      if (product == null) {
-        throw Exception('Product not found');
+    final command = _commandInterpreter.interpretCommand(input);
+    // ignore: avoid_print
+    print('Parsed command: $command');
+    if (command != null && command.intent == 'sale' && command.needsQuantity && command.product != null) {
+      _pendingSaleProduct = command.product;
+    } else if (command != null && command.intent != 'sale') {
+      _pendingSaleProduct = null;
+    }
+    final routed = await _actionRouter.route(command);
+    if (routed.success) {
+      _pendingSaleProduct = null;
+    }
+    return _CommandResult(
+      success: routed.success,
+      message: routed.message,
+    );
+  }
+
+  int? _extractQuantity(String input) {
+    final normalized = input.trim().toLowerCase();
+    final direct = int.tryParse(normalized);
+    if (direct != null) return direct;
+
+    final firstNumber = RegExp(r'\b(\d+)\b').firstMatch(normalized);
+    if (firstNumber != null) {
+      return int.tryParse(firstNumber.group(1) ?? '');
+    }
+
+    const words = <String, int>{
+      'one': 1,
+      'ek': 1,
+      'two': 2,
+      'do': 2,
+      'three': 3,
+      'teen': 3,
+      'four': 4,
+      'char': 4,
+      'chaar': 4,
+      'five': 5,
+      'panch': 5,
+      'paanch': 5,
+      'six': 6,
+      'chhe': 6,
+      'cheh': 6,
+      'seven': 7,
+      'saat': 7,
+      'eight': 8,
+      'aath': 8,
+      'nine': 9,
+      'nau': 9,
+      'ten': 10,
+      'das': 10,
+    };
+
+    for (final entry in words.entries) {
+      if (RegExp('\\b${entry.key}\\b').hasMatch(normalized)) {
+        return entry.value;
       }
-      final total = (sale.amount ?? (product.price * sale.quantity!));
-      final ok = await _salesProvider.recordSale(
-        productId: product.id,
-        quantity: sale.quantity!,
-        totalAmount: total,
-        paymentMode: sale.paymentMode ?? 'Cash',
-      );
-      if (!ok) throw Exception('Sale failed');
-      return 'Sale recorded: ₹${total.toStringAsFixed(0)}\nMode: ${sale.paymentMode ?? 'Cash'}';
     }
-
-    final expense = _commandParser.parseExpense(input);
-    if (expense != null && expense.amount != null && expense.category != null) {
-      final ok = await _expenseProvider.recordExpense(
-        category: expense.category!,
-        amount: expense.amount!,
-      );
-      if (!ok) throw Exception('Expense failed');
-      return 'Expense saved: ₹${expense.amount!.toStringAsFixed(0)} (${expense.category})';
-    }
-
-    final udhar = _commandParser.parseUdhar(input);
-    if (udhar != null && udhar.amount != null && udhar.customerName != null) {
-      final ok = await _customerProvider.recordUdhar(
-        customerName: udhar.customerName!,
-        amount: udhar.amount!,
-      );
-      if (!ok) throw Exception('Udhar failed');
-      return 'Udhar saved: ₹${udhar.amount!.toStringAsFixed(0)} for ${udhar.customerName}';
-    }
-
-    return 'Command not recognized. Try stock/sale/expense/udhar format.';
+    return null;
   }
 
   void _seedMessages() {
@@ -189,4 +208,11 @@ class ChatProvider extends ChangeNotifier {
   }
 
   String _id() => DateTime.now().microsecondsSinceEpoch.toString();
+}
+
+class _CommandResult {
+  _CommandResult({required this.success, required this.message});
+
+  final bool success;
+  final String message;
 }

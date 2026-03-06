@@ -1,9 +1,47 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{collection}/{docId} {
-      allow read, write: if request.auth != null && request.resource.data.user_id == request.auth.uid;
-      allow read: if request.auth != null && resource.data.user_id == request.auth.uid;
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwnerByField() {
+      return request.auth.uid == resource.data.shopId ||
+             request.auth.uid == resource.data.userId;
+    }
+
+    function isOwnerForCreate() {
+      return request.auth.uid == request.resource.data.shopId ||
+             request.auth.uid == request.resource.data.userId;
+    }
+
+    match /users/{userId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /products/{productId} {
+      allow create: if isSignedIn() && isOwnerForCreate();
+      allow read, update, delete: if isSignedIn() && isOwnerByField();
+    }
+
+    match /sales/{saleId} {
+      allow create: if isSignedIn() && isOwnerForCreate();
+      allow read, update, delete: if isSignedIn() && isOwnerByField();
+    }
+
+    match /expenses/{expenseId} {
+      allow create: if isSignedIn() && isOwnerForCreate();
+      allow read, update, delete: if isSignedIn() && isOwnerByField();
+    }
+
+    match /customers/{customerId} {
+      allow create: if isSignedIn() && isOwnerForCreate();
+      allow read, update, delete: if isSignedIn() && isOwnerByField();
+    }
+
+    match /credits/{creditId} {
+      allow create: if isSignedIn() && isOwnerForCreate();
+      allow read, update, delete: if isSignedIn() && isOwnerByField();
     }
   }
 }

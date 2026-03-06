@@ -47,26 +47,80 @@ class ProductProvider extends ChangeNotifier {
 
   Future<bool> addProduct({
     required String name,
-    required double price,
-    required int stockQuantity,
+    required String category,
+    required double buyingPrice,
+    required double sellingPrice,
+    required int quantity,
+    String? barcode,
+    String? imageUrl,
     int lowStockThreshold = 5,
   }) async {
     try {
+      final cleanName = name.trim();
+      if (cleanName.isEmpty) {
+        _error = 'Product name cannot be empty';
+        notifyListeners();
+        return false;
+      }
+      if (buyingPrice < 0 || sellingPrice <= 0) {
+        _error = 'Prices must be positive numbers';
+        notifyListeners();
+        return false;
+      }
+      if (sellingPrice < buyingPrice) {
+        _error = 'Selling price must be greater than or equal to buying price';
+        notifyListeners();
+        return false;
+      }
+      if (quantity < 0) {
+        _error = 'Quantity must be 0 or more';
+        notifyListeners();
+        return false;
+      }
+
       final userId = _firestoreService.resolveUserId();
       final product = ProductModel(
         id: DateTime.now().microsecondsSinceEpoch.toString(),
-        userId: userId,
-        name: name,
-        price: price,
-        stockQuantity: stockQuantity,
+        shopId: userId,
+        name: cleanName,
+        category: category.trim().isEmpty ? 'General' : category.trim(),
+        buyingPrice: buyingPrice,
+        sellingPrice: sellingPrice,
+        quantity: quantity,
         lowStockThreshold: lowStockThreshold,
-        createdAt: DateTime.now(),
+        barcode: barcode?.trim().isEmpty == true ? null : barcode?.trim(),
+        imageUrl: imageUrl?.trim().isEmpty == true ? null : imageUrl?.trim(),
+        addedDate: DateTime.now(),
       );
       await _firestoreService.addProduct(product);
-      AppLogger.log('Product added: $name');
+      AppLogger.log('Product added: $cleanName');
       _error = null;
       return true;
     } catch (e) {
+      _error = 'Something went wrong. Please try again.';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> updateProduct(ProductModel product) async {
+    try {
+      await _firestoreService.updateProduct(product);
+      _error = null;
+      return true;
+    } catch (_) {
+      _error = 'Something went wrong. Please try again.';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> deleteProduct(String productId) async {
+    try {
+      await _firestoreService.deleteProduct(productId);
+      _error = null;
+      return true;
+    } catch (_) {
       _error = 'Something went wrong. Please try again.';
       notifyListeners();
       return false;

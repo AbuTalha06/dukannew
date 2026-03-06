@@ -46,6 +46,14 @@ class FirestoreService {
     await _products.doc(product.id).set(product.toMap());
   }
 
+  Future<void> updateProduct(ProductModel product) async {
+    await _products.doc(product.id).set(product.toMap(), SetOptions(merge: true));
+  }
+
+  Future<void> deleteProduct(String productId) async {
+    await _products.doc(productId).delete();
+  }
+
   Future<void> addStockAtomic({
     required String productId,
     required int quantityToAdd,
@@ -57,8 +65,11 @@ class FirestoreService {
         throw Exception('Product not found');
       }
       final product = ProductModel.fromMap(snapshot.data()!);
-      final next = product.stockQuantity + quantityToAdd;
-      txn.update(productRef, {'stockQuantity': next});
+      final next = product.quantity + quantityToAdd;
+      txn.update(productRef, {
+        'quantity': next,
+        'stockQuantity': next,
+      });
     });
   }
 
@@ -73,21 +84,26 @@ class FirestoreService {
       }
 
       final product = ProductModel.fromMap(productSnap.data()!);
-      if (product.stockQuantity < draft.quantity) {
+      if (product.quantity < draft.quantity) {
         throw Exception('Insufficient stock');
       }
 
-      final newStock = product.stockQuantity - draft.quantity;
-      txn.update(productRef, {'stockQuantity': newStock});
+      final newStock = product.quantity - draft.quantity;
+      txn.update(productRef, {
+        'quantity': newStock,
+        'stockQuantity': newStock,
+      });
 
       final sale = SaleModel(
         id: saleRef.id,
-        userId: draft.userId,
+        shopId: draft.userId,
         productId: draft.productId,
-        quantity: draft.quantity,
+        productName: product.name,
+        quantitySold: draft.quantity,
+        sellingPrice: product.sellingPrice,
         totalAmount: draft.totalAmount,
         paymentMode: draft.paymentMode,
-        timestamp: DateTime.now(),
+        saleDate: DateTime.now(),
       );
       txn.set(saleRef, sale.toMap());
     });
@@ -173,40 +189,45 @@ class FirestoreService {
   }
 
   Future<double> fetchTodaySales(String userId) async {
-    final start = startOfToday().toIso8601String();
-    final snapshot = await _sales
-        .where('userId', isEqualTo: userId)
-        .where('timestamp', isGreaterThanOrEqualTo: start)
-        .get();
+    final start = startOfToday();
+    final snapshot = await _sales.where('userId', isEqualTo: userId).get();
     return snapshot.docs.fold<double>(
       0,
-      (runningTotal, doc) =>
-          runningTotal + ((doc.data()['totalAmount'] as num?)?.toDouble() ?? 0),
+      (runningTotal, doc) {
+        final data = doc.data();
+        final ts = _toDateTime(data['timestamp'] ?? data['saleDate']);
+        if (ts == null || ts.isBefore(start)) return runningTotal;
+        return runningTotal + ((data['totalAmount'] as num?)?.toDouble() ?? 0);
+      },
     );
   }
 
   Future<double> fetchTodayExpenses(String userId) async {
-    final start = startOfToday().toIso8601String();
-    final snapshot = await _expenses
-        .where('userId', isEqualTo: userId)
-        .where('timestamp', isGreaterThanOrEqualTo: start)
-        .get();
+    final start = startOfToday();
+    final snapshot = await _expenses.where('userId', isEqualTo: userId).get();
     return snapshot.docs.fold<double>(
       0,
-      (runningTotal, doc) =>
-          runningTotal + ((doc.data()['amount'] as num?)?.toDouble() ?? 0),
+      (runningTotal, doc) {
+        final data = doc.data();
+        final ts = _toDateTime(data['timestamp']);
+        if (ts == null || ts.isBefore(start)) return runningTotal;
+        return runningTotal + ((data['amount'] as num?)?.toDouble() ?? 0);
+      },
     );
   }
 
   Future<double> fetchPendingUdhar(String userId) async {
-    final snapshot = await _credits
-        .where('userId', isEqualTo: userId)
-        .where('paidStatus', isEqualTo: false)
-        .get();
+    final snapshot = await _credits.where('userId', isEqualTo: userId).get();
     return snapshot.docs.fold<double>(
       0,
-      (runningTotal, doc) =>
-          runningTotal + ((doc.data()['amount'] as num?)?.toDouble() ?? 0),
+      (runningTotal, doc) {
+        final data = doc.data();
+        final status = (data['status'] as String?)?.toLowerCase();
+        final paidStatus = data['paidStatus'] as bool?;
+        final isPending = status == 'pending' || paidStatus == false;
+        if (!isPending) return runningTotal;
+        return runningTotal + ((data['amount'] as num?)?.toDouble() ?? 0);
+      },
     );
   }
 
@@ -214,12 +235,20 @@ class FirestoreService {
     final snapshot = await _products.where('userId', isEqualTo: userId).get();
     return snapshot.docs
         .map((e) => ProductModel.fromMap(e.data()))
-        .where((item) => item.stockQuantity <= item.lowStockThreshold)
+        .where((item) => item.quantity <= item.lowStockThreshold)
         .toList();
   }
 
   Future<void> upsertUser(Map<String, dynamic> payload) async {
     final userId = resolveUserId();
     await _users.doc(userId).set(payload, SetOptions(merge: true));
+  }
+
+  DateTime? _toDateTime(dynamic value) {
+    if (value == null) return null;
+    if (value is DateTime) return value;
+    if (value is Timestamp) return value.toDate();
+    if (value is String) return DateTime.tryParse(value);
+    return null;
   }
 }

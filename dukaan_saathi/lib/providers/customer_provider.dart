@@ -77,9 +77,11 @@ class CustomerProvider extends ChangeNotifier {
         id: DateTime.now().microsecondsSinceEpoch.toString(),
         userId: userId,
         customerId: customer.id,
+        customer: customerName,
         amount: amount,
         date: DateTime.now(),
         paidStatus: false,
+        status: 'pending',
       );
 
       await _firestoreService.addCreditAndUpdateDue(
